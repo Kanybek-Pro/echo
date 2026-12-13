@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Эхо</title>
+<meta name="claude:search" content="Эхо: аркадная игра в браузере на русском с лобби, десятью уровнями, бесконечным режимом и дуэлью вдвоём на одном устройстве. Пройденный путь оживает призраком, от которого нужно уворачиваться. Тёмное неоновое поле.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: один экран за раз; лобби — столбец крупных кнопок, в игре счёт сверху и поле */
+:root{color-scheme:dark;--bg:#0d1326;--field:#121a33;--line:#263157;--fg:#e8edff;--mute:#8e99c2;--you:#ffd166;--rival:#ff6b8b;--echo:#7c6cff;--shard:#4ee6c1;--ink:#221a02}
+html,body{height:100%}
+body{margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 "Inter",system-ui,sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+main{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.screen{width:100%;max-width:520px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.scroll{overflow-y:auto}
+h1,h2{font-family:"Unbounded",system-ui,sans-serif;margin:0;text-wrap:balance}
+h1{font-size:54px;letter-spacing:.06em;text-align:center;margin-top:5vh;text-shadow:6px 0 0 rgba(124,108,255,.6),12px 0 0 rgba(124,108,255,.28),18px 0 0 rgba(124,108,255,.1)}
+h2{font-size:19px}
+.sub{color:var(--mute);text-align:center;margin:0 0 12px}
+button{font:600 15px "Inter",system-ui,sans-serif;border:1px solid var(--line);border-radius:8px;padding:11px 16px;background:var(--field);color:var(--fg);cursor:pointer}
+button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+button:disabled{color:var(--mute);opacity:.55;cursor:default}
+button.main{background:var(--you);border-color:var(--you);color:var(--ink)}
+button small{display:block;font-weight:400;opacity:.75;font-size:13px}
+.menu{text-align:left;padding:14px 18px;font-size:17px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stars{color:var(--you);letter-spacing:.1em}
+.dot{width:26px;height:26px;border-radius:50%;margin:0 auto 6px}
+#stats{color:var(--mute);font-variant-numeric:tabular-nums;text-align:center}
+#stats b{color:var(--fg)}
+#stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
+canvas{background:var(--field);border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
+#panel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#card{background:rgba(13,19,38,.95);border:1px solid var(--line);border-radius:10px;padding:20px;max-width:280px;text-align:center;display:flex;flex-direction:column;gap:10px}
+#card p{margin:0;color:var(--mute)}
+#meter{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#fill{height:100%;width:0;background:var(--shard)}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Unbounded:wght@700&display=swap">
+</head>
+<body>
+<main>
+  <section class="screen scroll" id="lobby">
+    <h1>ЭХО</h1><p class="sub">Твой враг — твой прошлый путь</p>
+    <button class="menu main" id="mLevels">Уровни<small id="progress"></small></button>
+    <button class="menu" id="mDuel">Дуэль с другом<small>Вдвоём на одном устройстве</small></button>
+    <button class="menu" id="mEndless">Бесконечный режим<small id="record"></small></button>
+    <button class="menu" id="mSkins">Образы<small>Цвет героя за звёзды</small></button>
+    <button class="menu" id="mHelp">Как играть</button>
+  </section>
+  <section class="screen scroll" id="list" hidden>
+    <div class="row"><h2 id="listTitle"></h2><button data-home>В лобби</button></div>
+    <div id="listBody" class="grid"></div>
+  </section>
+  <section class="screen" id="game" hidden>
+    <div class="row"><button id="menuBtn">Меню</button><div id="stats"></div></div>
+    <div id="stage">
+      <canvas id="c" aria-label="Игровое поле"></canvas>
+      <div id="panel" hidden><div id="card"><h2 id="title"></h2><p id="text"></p><button class="main" id="go"></button><button id="alt"></button><button data-home>В лобби</button></div></div>
+    </div>
+    <div class="row" id="waveRow"><div id="meter"><div id="fill"></div></div><button id="wave" disabled>Волна (пробел)</button></div>
+  </section>
+</main>
+<script>
+const W=600,H=760,R=11,SPEED=4.2,GRACE=90;
+const $=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d');
+/* стены симметричны, чтобы зеркальное эхо в них не заходило */
+const PILLARS=[[130,190,60,60],[410,190,60,60],[130,510,60,60],[410,510,60,60]];
+const HALLS=[[0,250,210,24],[390,250,210,24],[150,500,300,24]];
+const LEVELS=[
+ {name:'Первый след',goal:5,tip:'Собери кристаллы и не касайся своих эхо.'},
+ {name:'Теснота',goal:9,tip:'Эхо станет больше. Думай, как петляешь.'},
+ {name:'Колонны',goal:8,walls:PILLARS,tip:'Между колоннами мало места.'},
+ {name:'Спешка',goal:8,rate:1.6,tip:'Эхо движутся быстрее тебя прежнего.'},
+ {name:'Зеркало',goal:8,mirror:true,tip:'Каждое второе эхо идёт по отражённому пути.'},
+ {name:'Гиганты',goal:8,size:1.7,tip:'Эхо выросли.'},
+ {name:'Коридоры',goal:10,walls:HALLS,tip:'Проходы узкие, обратной дороги может не быть.'},
+ {name:'На время',goal:10,limit:45,tip:'На всё 45 секунд.'},
+ {name:'Темнота',goal:8,dark:true,tip:'Видно только рядом с тобой и кристаллом.'},
+ {name:'Финал',goal:12,walls:PILLARS,mirror:true,rate:1.3,tip:'Всё сразу.'}];
+const SKINS=[['Солнце','#ffd166',0],['Мята','#8cff9e',5],['Лёд','#7fd8ff',10],['Роза','#ff8fd0',16],['Пламя','#ff9248',22],['Призрак','#ffffff',30]];
+let save={stars:[],best:0,skin:0};
+try{Object.assign(save,JSON.parse(localStorage.getItem('echo-save'))||{});save.best=Math.max(save.best,+localStorage.getItem('echo-best')||0)}catch(e){}
+const store=()=>{try{localStorage.setItem('echo-save',JSON.stringify(save))}catch(e){}};
+const total=()=>save.stars.reduce((a,b)=>a+(b||0),0);
+let mode='endless',lv=0,cfg={},state='menu',players=[],echoes=[],shard,charge=0,flash=0,tick=0,time=0;
+const keys={},joys=new Map();
+
+function show(id){for(const s of ['lobby','list','game'])$(s).hidden=s!==id}
+function home(){state='menu';$('progress').textContent='Звёзды: '+total()+' из '+LEVELS.length*3;$('record').textContent='Рекорд: '+save.best;show('lobby')}
+function card(b,cls,off){const e=document.createElement('button');e.innerHTML=b;e.className=cls||'';e.disabled=!!off;$('listBody').append(e);return e}
+function openList(title){$('listTitle').textContent=title;$('listBody').innerHTML='';$('listBody').className='grid';show('list')}
+function levels(){openList('Уровни');LEVELS.forEach((l,i)=>{const open=i===0||save.stars[i-1]>0,s=save.stars[i]||0;
+  card((i+1)+'. '+l.name+'<small class="'+(open?'stars':'')+'">'+(open?'★'.repeat(s)+'☆'.repeat(3-s):'Пройди уровень '+i)+'</small>','',!open).onclick=()=>begin('level',i)})}
+function skins(){openList('Образы · ★ '+total());SKINS.forEach(([n,c,need],i)=>{const open=total()>=need;
+  card('<div class="dot" style="background:'+c+'"></div>'+n+'<small>'+(save.skin===i?'Выбран':open?'Выбрать':'Нужно ★ '+need)+'</small>',save.skin===i?'main':'',!open).onclick=()=>{save.skin=i;store();skins()}})}
+function help(){openList('Как играть');$('listBody').className='';$('listBody').innerHTML=
+ '<p><b>Одному.</b> Собирай кристаллы. Путь к каждому оживает в виде эхо, которое ходит по нему туда и обратно. Касание эхо заканчивает игру. Пролетай вплотную к эхо, чтобы зарядить волну: она стирает самое старое.</p><p>Стрелки или WASD, на телефоне веди пальцем по полю.</p><p><b>Дуэль.</b> Твои эхо безопасны для тебя и бьют соперника. У каждого 3 жизни. Побеждает тот, кто первым соберёт 10 кристаллов или переживёт соперника.</p><p>На компьютере первый игрок на WASD, второй на стрелках. На телефоне первый водит пальцем по нижней половине поля, второй по верхней.</p>'}
+
+function blocked(x,y,r){return (cfg.walls||[]).some(([a,b,w,h])=>Math.hypot(x-Math.max(a,Math.min(x,a+w)),y-Math.max(b,Math.min(y,b+h)))<r)}
+function newShard(){let s,n=0;do{s={x:40+Math.random()*(W-80),y:40+Math.random()*(H-80)};n++}
+  while(blocked(s.x,s.y,30)||(n<200&&players.some(p=>Math.hypot(s.x-p.x,s.y-p.y)<(mode==='duel'?150:230))));return s}
+function player(x,y,color){return{x,y,color,path:[{x,y}],score:0,lives:3,safe:0,moving:false}}
+function begin(m,i){mode=m;lv=i||0;cfg=m==='level'?LEVELS[lv]:{};
+  const mine=SKINS[save.skin][1];
+  players=m==='duel'?[player(W/2,H-90,mine),player(W/2,90,mine===SKINS[3][1]?'#7fd8ff':'#ff6b8b')]:[player(W/2,m==='level'?H*.55:H/2,mine)];
+  echoes=[];charge=0;flash=0;time=0;joys.clear();for(const k in keys)keys[k]=false;shard=newShard();
+  show('game');$('waveRow').hidden=m==='duel';fit();
+  if(m==='level')panel('intro','Уровень '+(lv+1)+': '+cfg.name,cfg.tip+' Нужно кристаллов: '+cfg.goal+'.','Начать');
+  else if(m==='duel')panel('intro','Дуэль','Первый: WASD или низ поля. Второй: стрелки или верх поля.','Начать');
+  else{state='play';$('panel').hidden=true}
+  hud()}
+function panel(st,title,text,go,alt){state=st;joys.clear();$('title').textContent=title;$('text').textContent=text;$('go').textContent=go;
+  $('alt').hidden=!alt;$('alt').textContent=alt||'';$('panel').hidden=false;hud()}
+function resume(){state='play';$('panel').hidden=true;$('go').blur();hud()}
+function go(){if(state==='intro'||state==='pause')resume();else if(state==='win'&&lv<LEVELS.length-1)begin('level',lv+1);else if(state==='win')levels();else if(state==='over')begin(mode,lv)}
+function pause(){if(state==='play'){for(const k in keys)keys[k]=false;panel('pause','Пауза','Эхо ждут тебя.','Продолжить','Начать заново')}}
+function hud(){const p=players[0];if(!p)return;let h;
+  if(mode==='duel'){const q=players[1];h=[p,q].map((a,i)=>'<span style="color:'+a.color+'">Игрок '+(i+1)+': <b>'+a.score+'</b> '+'♥'.repeat(Math.max(0,a.lives))+'</span>').join(' · ')}
+  else if(mode==='level')h='Кристаллы <b>'+p.score+'/'+cfg.goal+'</b> · '+(cfg.limit?'Осталось <b>'+Math.max(0,Math.ceil(cfg.limit-time/60)):'Время <b>'+Math.floor(time/60))+' с</b>';
+  else h='Счёт <b>'+p.score+'</b> · Рекорд <b>'+save.best+'</b>';
+  $('stats').innerHTML=h;$('fill').style.width=charge*100+'%';$('wave').disabled=!(charge>=1&&echoes.length&&state==='play')}
+function lose(why){if(mode==='level')panel('over','Уровень не пройден',why,'Ещё раз');
+  else{const s=players[0].score,rec=s>save.best;if(rec){save.best=s;store()}panel('over',rec?'Новый рекорд!':'Эхо догнало тебя','Собрано кристаллов: '+s+'.','Ещё раз')}}
+function win(){const t=time/60,s=t<=cfg.goal*3.5?3:t<=cfg.goal*5.5?2:1;save.stars[lv]=Math.max(save.stars[lv]||0,s);store();
+  panel('win','★'.repeat(s)+'☆'.repeat(3-s),'Пройдено за '+Math.round(t)+' с.',lv<LEVELS.length-1?'Следующий уровень':'К уровням','')}
+function wave(){if(state!=='play'||mode==='duel'||charge<1||!echoes.length)return;echoes.shift();charge=0;flash=1;hud()}
+
+/* эхо ходит по пути туда и обратно */
+function pos(e,lag){const n=e.path.length-1;if(n<1)return e.path[0];const m=Math.floor(Math.max(0,(e.t-GRACE)*(cfg.rate||1)-(lag||0)))%(2*n);return e.path[m<=n?m:2*n-m]}
+function steer(i){
+  const set=mode==='duel'?(i?[['ArrowRight'],['ArrowLeft'],['ArrowDown'],['ArrowUp']]:[['KeyD'],['KeyA'],['KeyS'],['KeyW']])
+    :[['KeyD','ArrowRight'],['KeyA','ArrowLeft'],['KeyS','ArrowDown'],['KeyW','ArrowUp']];
+  const [r,l,d,u]=set.map(a=>a.some(k=>keys[k])?1:0);let x=r-l,y=d-u,n=Math.hypot(x,y);
+  if(n)return[x/n,y/n];
+  for(const j of joys.values())if(j.who===i){x=(j.x-j.ox)/40;y=(j.y-j.oy)/40;n=Math.hypot(x,y);return n>1?[x/n,y/n]:[x,y]}
+  return[0,0]}
+function step(){
+  time++;
+  players.forEach((p,i)=>{const[dx,dy]=steer(i);p.moving=!!(dx||dy);if(p.safe)p.safe--;
+    const x=Math.min(W-R,Math.max(R,p.x+dx*SPEED));if(!blocked(x,p.y,R))p.x=x;
+    const y=Math.min(H-R,Math.max(R,p.y+dy*SPEED));if(!blocked(p.x,y,R))p.y=y;
+    p.path.push({x:p.x,y:p.y})});
+  const er=R*(cfg.size||1);
+  for(const e of echoes){e.t++;if(e.t<GRACE)continue;const q=pos(e);
+    for(let i=0;i<players.length;i++){const p=players[i];if(e.owner===i&&mode==='duel')continue;
+      const d=Math.hypot(q.x-p.x,q.y-p.y);
+      if(d<(R+er)*.9&&!p.safe){if(mode!=='duel')return lose('Тебя догнало эхо.');p.lives--;p.safe=120;hud()}
+      else if(mode!=='duel'&&d<er+R*3.5&&p.moving&&charge<1){charge=Math.min(1,charge+.02);hud()}}}
+  for(let i=0;i<players.length;i++){const p=players[i];
+    if(Math.hypot(shard.x-p.x,shard.y-p.y)<R+12){p.score++;
+      let path=p.path;if(cfg.mirror&&p.score%2===0)path=path.map(v=>({x:W-v.x,y:v.y}));
+      echoes.push({path,t:0,owner:i});p.path=[{x:p.x,y:p.y}];shard=newShard();hud();break}}
+  if(mode==='duel'){const[a,b]=players,done=a.score>=10||b.score>=10||a.lives<=0||b.lives<=0;
+    if(done){const va=a.lives<=0?-1:a.score>=10?1:0,vb=b.lives<=0?-1:b.score>=10?1:0;
+      panel('over',va===vb?'Ничья':'Победил игрок '+(va>vb?1:2),'Кристаллы '+a.score+' : '+b.score+'.','Реванш')}}
+  else if(mode==='level'){if(players[0].score>=cfg.goal)win();else if(cfg.limit&&time>=cfg.limit*60)lose('Время вышло.');else if(time%60===0)hud()}
+}
+
+function fit(){if($('game').hidden)return;const s=$('stage'),k=Math.min(s.clientWidth/W,s.clientHeight/H),d=devicePixelRatio||1;if(!(k>0))return;
+  cv.style.width=W*k+'px';cv.style.height=H*k+'px';cv.width=W*k*d;cv.height=H*k*d;g.setTransform(k*d,0,0,k*d,0,0)}
+new ResizeObserver(fit).observe($('stage'));
+function dot(q,r,c,a){g.globalAlpha=a;g.fillStyle=c;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.globalAlpha=1}
+function draw(){
+  tick++;g.clearRect(0,0,W,H);
+  g.strokeStyle='#1d274a';g.lineWidth=1;g.beginPath();
+  for(let x=60;x<W;x+=60){g.moveTo(x,0);g.lineTo(x,H)}for(let y=60;y<H;y+=60){g.moveTo(0,y);g.lineTo(W,y)}g.stroke();
+  const er=R*(cfg.size||1);
+  for(const e of echoes){const live=e.t>=GRACE,q=pos(e),c=mode==='duel'?players[e.owner].color:'#7c6cff';
+    if(!live){g.strokeStyle=c;g.globalAlpha=.3;g.lineWidth=2;g.beginPath();e.path.forEach((v,i)=>i?g.lineTo(v.x,v.y):g.moveTo(v.x,v.y));g.stroke();g.globalAlpha=1}
+    else for(let k=4;k;k--)dot(pos(e,k*4),er-k*1.5,c,.25-k*.04);
+    dot(q,er,c,live?(mode==='duel'?.65:1):(tick%20<10?.2:.45))}
+  if(cfg.dark&&state!=='intro'){const p=players[0];g.save();g.beginPath();g.rect(0,0,W,H);g.arc(p.x,p.y,130,0,7);g.clip('evenodd');g.fillStyle='rgba(5,8,18,.97)';g.fillRect(0,0,W,H);g.restore()}
+  g.fillStyle='#3a477a';for(const w of cfg.walls||[])g.fillRect(...w);
+  g.save();g.translate(shard.x,shard.y);g.rotate(tick/30);g.fillStyle='#4ee6c1';g.shadowColor='#4ee6c1';g.shadowBlur=18;g.fillRect(-9,-9,18,18);g.restore();
+  players.forEach((p,i)=>{g.save();g.shadowColor=p.color;g.shadowBlur=20;dot(p,R,p.color,p.safe&&tick%12<6?.3:1);g.restore();
+    if(mode==='duel'){g.fillStyle='#0d1326';g.font='bold 13px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,p.x,p.y+1)}});
+  if(flash>0){const p=players[0];g.strokeStyle='#4ee6c1';g.lineWidth=6;g.globalAlpha=flash;g.beginPath();g.arc(p.x,p.y,(1-flash)*600,0,7);g.stroke();g.globalAlpha=1;flash-=.03}
+  for(const j of joys.values()){g.strokeStyle='#e8edff';g.globalAlpha=.25;g.lineWidth=2;g.beginPath();g.arc(j.ox,j.oy,40,0,7);g.stroke();g.globalAlpha=1}
+}
+let last=0,acc=0;
+function loop(t){acc+=Math.min(100,t-last);last=t;while(acc>=1000/60){if(state==='play')step();acc-=1000/60}if(!$('game').hidden&&shard)draw();requestAnimationFrame(loop)}
+const at=ev=>{const r=cv.getBoundingClientRect();return{x:(ev.clientX-r.left)*W/r.width,y:(ev.clientY-r.top)*H/r.height}};
+cv.onpointerdown=ev=>{cv.setPointerCapture(ev.pointerId);const q=at(ev);joys.set(ev.pointerId,{ox:q.x,oy:q.y,x:q.x,y:q.y,who:mode==='duel'&&q.y<H/2?1:0})};
+cv.onpointermove=ev=>{const j=joys.get(ev.pointerId);if(j)Object.assign(j,at(ev))};
+cv.onpointerup=cv.onpointercancel=ev=>joys.delete(ev.pointerId);
+addEventListener('keydown',ev=>{if($('game').hidden)return;
+  if(ev.code.startsWith('Arrow')||ev.code==='Space')ev.preventDefault();
+  if(ev.code==='Space'){if(state==='play')wave();else if(!ev.repeat)go()}else keys[ev.code]=true;
+  if(ev.code==='Escape')pause()});
+addEventListener('keyup',ev=>keys[ev.code]=false);
+addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+$('mLevels').onclick=levels;$('mSkins').onclick=skins;$('mHelp').onclick=help;
+$('mDuel').onclick=()=>begin('duel');$('mEndless').onclick=()=>begin('endless');
+document.querySelectorAll('[data-home]').forEach(b=>b.onclick=home);
+$('menuBtn').onclick=()=>{if(state==='play')pause();else if(state==='intro')home()};
+$('go').onclick=go;$('alt').onclick=()=>begin(mode,lv);
+$('wave').onclick=()=>{wave();$('wave').blur()};
+home();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
