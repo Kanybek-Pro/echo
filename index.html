@@ -71,6 +71,11 @@ body{background:radial-gradient(ellipse at 50% 5%,#202653 0%,#11182f 38%,var(--b
 @media(hover:none){.menu-section .menu:hover{transform:none}}
 @media(max-height:650px){#lobby{gap:8px;padding-top:4px}.brand{padding:2px 0}.brand h1{font-size:46px}.brand .sub{margin-top:5px}.menu-section .menu{min-height:58px;padding:9px 12px}.menu-icon{width:36px;height:36px;flex-basis:36px}}
 @media(prefers-reduced-motion:reduce){.brand,.menu-section{animation:none}.menu-section .menu,.lobby-tools button{transition:none}}
+.settings-group{display:grid;gap:10px;padding:14px;margin:4px 0 10px;border:1px solid rgba(105,124,190,.22);border-radius:14px;background:rgba(19,29,57,.72)}
+.settings-group h2{font-size:15px;color:#c9c2ff}
+.settings-group p{margin:0}
+.settings-group button{min-height:46px;border-radius:11px}
+#listBody:not(.grid){padding-bottom:18px}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Unbounded:wght@700&display=swap">
 </head>
@@ -95,27 +100,17 @@ body{background:radial-gradient(ellipse at 50% 5%,#202653 0%,#11182f 38%,var(--b
       </button>
       <button class="menu" id="mDuel">
         <span class="menu-icon" aria-hidden="true">⚔</span>
-        <span class="menu-copy">Дуэль с другом<small>Вдвоём на одном устройстве</small></span>
+        <span class="menu-copy">Онлайн-дуэль<small>Играй с другом через интернет</small></span>
         <span class="menu-arrow" aria-hidden="true">›</span>
       </button>
     </div>
-    <div class="lobby-label">Настроить игру</div>
+    <div class="lobby-label">Дополнительно</div>
     <div class="menu-section">
-      <button class="menu" id="mDiff">
-        <span class="menu-icon" aria-hidden="true">◈</span>
-        <span class="menu-copy">Сложность<small>Обычная · нажми, чтобы сменить</small></span>
+      <button class="menu" id="mSettings">
+        <span class="menu-icon" aria-hidden="true">⚙</span>
+        <span class="menu-copy">Настройки<small>Звук, сложность, образы и прогресс</small></span>
         <span class="menu-arrow" aria-hidden="true">›</span>
       </button>
-      <button class="menu" id="mSkins">
-        <span class="menu-icon" aria-hidden="true">◉</span>
-        <span class="menu-copy">Образы<small>Цвет героя за звёзды</small></span>
-        <span class="menu-arrow" aria-hidden="true">›</span>
-      </button>
-    </div>
-    <div class="lobby-label">Звук и помощь</div>
-    <div class="lobby-tools">
-      <button id="mMusic">Музыка: вкл</button>
-      <button id="mSfx">Звуки: вкл</button>
     </div>
     <button class="menu" id="mHelp">
       <span class="menu-icon" aria-hidden="true">?</span>
@@ -206,6 +201,22 @@ function levels(){openList('Уровни');LEVELS.forEach((l,i)=>{const open=i==
   card((i+1)+'. '+l.name+'<small class="'+(open?'stars':'')+'">'+(open?'★'.repeat(s)+'☆'.repeat(3-s):'Пройди уровень '+i)+'</small>','',!open).onclick=()=>begin('level',i)})}
 function skins(){openList('Образы · ★ '+total());SKINS.forEach(([n,c,need],i)=>{const open=total()>=need;
   card('<div class="dot" style="background:'+c+'"></div>'+n+'<small>'+(save.skin===i?'Выбран':open?'Выбрать':'Нужно ★ '+need)+'</small>',save.skin===i?'main':'',!open).onclick=()=>{save.skin=i;store();skins()}})}
+function settings(){openList('Настройки');$('listBody').className='';$('listBody').innerHTML=
+ '<div class="settings-group"><h2>Звук</h2><div class="lobby-tools"><button id="setMusic">Музыка: '+(save.music?'вкл':'выкл')+'</button><button id="setSfx">Звуки: '+(save.sfx?'вкл':'выкл')+'</button></div></div>'+
+ '<div class="settings-group"><h2>Сложность</h2><p class="sub">'+DIFFS[save.diff].name+' · '+DIFFS[save.diff].tip+'</p><button id="setDiff">Изменить сложность</button></div>'+
+ '<div class="settings-group"><h2>Образы</h2><button id="setSkins">Выбрать образ</button></div>'+
+ '<div class="settings-group"><h2>Данные</h2><button id="resetSave">Сбросить прогресс</button></div>';
+ $('setMusic').onclick=()=>{save.music=!save.music;store();settings()};$('setSfx').onclick=()=>{save.sfx=!save.sfx;store();settings()};
+ $('setDiff').onclick=()=>{save.diff=(save.diff+1)%3;store();settings()};$('setSkins').onclick=skins;
+ $('resetSave').onclick=()=>{if(confirm('Сбросить все звёзды, рекорды и выбранный образ?')){save={stars:[],best:0,bestEasy:0,bestHard:0,skin:0,diff:1,music:true,sfx:true};store();settings()}}}
+function online(){openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
+ '<p>Создай комнату и отправь другу код. Или введи код комнаты, которую создал друг.</p>'+
+ '<div class="settings-group"><h2>Создать комнату</h2><button class="main" id="createRoom">Создать комнату</button></div>'+
+ '<div class="settings-group"><h2>Присоединиться</h2><input id="roomCode" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:700 20px monospace;text-align:center;letter-spacing:.25em"><button id="joinRoom" style="width:100%;margin-top:10px">Войти в комнату</button></div>'+
+ '<p class="sub">Онлайн-сервер ещё не подключён. Сначала нужно настроить Supabase.</p>';
+ $('createRoom').onclick=()=>alert('Создание комнат станет доступно после подключения Supabase.');
+ $('joinRoom').onclick=()=>{const code=$('roomCode').value.trim().toUpperCase();if(code.length!==6){alert('Код комнаты должен состоять из 6 символов.');return}alert('Supabase ещё не подключён. Код '+code+' пока нельзя проверить.')};
+ $('roomCode').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}
 function help(){openList('Как играть');$('listBody').className='';$('listBody').innerHTML=
  '<p><b>Одному.</b> Собирай кристаллы. Путь к каждому оживает в виде эхо, которое ходит по нему туда и обратно. Касание эхо заканчивает игру. Пролетай вплотную к эхо, чтобы зарядить волну: она стирает самое старое.</p><p>Стрелки или WASD, на телефоне веди пальцем по полю.</p><p><b>Виды эхо.</b> Фиолетовое обычное. Красное маленькое и быстрое. Синее большое и медленное.</p><p><b>Бонусы.</b> ◆ щит спасает от одного удара. ✱ заморозка останавливает эхо на 4 секунды. » ускорение действует 5 секунд.</p><p><b>Дуэль.</b> Твои эхо безопасны для тебя и бьют соперника. У каждого 3 жизни. Побеждает тот, кто первым соберёт 10 кристаллов или переживёт соперника.</p><p>На компьютере первый игрок на WASD, второй на стрелках. На телефоне первый водит пальцем по нижней половине поля, второй по верхней.</p>'}
 
@@ -319,14 +330,13 @@ addEventListener('keydown',ev=>{if($('game').hidden)return;
   if(ev.code==='Escape')pause()});
 addEventListener('keyup',ev=>keys[ev.code]=false);
 addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();if(ac)ac.suspend()}else if(ac)ac.resume()});
-$('mLevels').onclick=levels;$('mSkins').onclick=skins;$('mHelp').onclick=help;
-$('mDuel').onclick=()=>begin('duel');$('mEndless').onclick=()=>begin('endless');
+$('mLevels').onclick=levels;$('mHelp').onclick=help;$('mSettings').onclick=settings;
+$('mDuel').onclick=online;$('mEndless').onclick=()=>begin('endless');
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=home);
 $('menuBtn').onclick=()=>{if(state==='play')pause();else if(state==='intro')home()};
 $('go').onclick=go;$('alt').onclick=()=>begin(mode,lv);
 $('wave').onclick=()=>{wave();$('wave').blur()};
-$('mMusic').onclick=()=>{save.music=!save.music;store();labels()};
-$('mSfx').onclick=()=>{save.sfx=!save.sfx;store();labels();sfx('get')};
+
 $('muteBtn').onclick=()=>{const on=!(save.music||save.sfx);save.music=save.sfx=on;store();labels();$('muteBtn').blur()};
 $('mDiff').onclick=()=>{save.diff=(save.diff+1)%3;store();labels();sfx('get')};
 home();requestAnimationFrame(loop);
