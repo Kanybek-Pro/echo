@@ -76,6 +76,7 @@ body{background:radial-gradient(ellipse at 50% 5%,#202653 0%,#11182f 38%,var(--b
 .settings-group p{margin:0}
 .settings-group button{min-height:46px;border-radius:11px}
 #listBody:not(.grid){padding-bottom:18px}
+@keyframes echo-spin{to{transform:rotate(360deg)}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Unbounded:wght@700&display=swap">
 </head>
@@ -220,16 +221,42 @@ async function roomRpc(name,args){
 function makeRoomCode(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let out='';for(let i=0;i<6;i++)out+=chars[Math.floor(Math.random()*chars.length)];return out}
 let echoRoomPoll=null;
 function stopEchoRoomPoll(){if(echoRoomPoll){clearInterval(echoRoomPoll);echoRoomPoll=null}}
-function online(){stopEchoRoomPoll();openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
- '<p>Создай комнату и отправь другу шестизначный код. Или введи код друга.</p>'+
- '<div class="settings-group"><h2>Создать комнату</h2><button class="main" id="createRoom">Создать комнату</button></div>'+
- '<div class="settings-group"><h2>Присоединиться</h2><input id="roomCode" maxlength="6" placeholder="КОД КОМНАТЫ" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:700 20px monospace;text-align:center;letter-spacing:.25em"><button id="joinRoom" style="width:100%;margin-top:10px">Войти в комнату</button></div>'+
- '<p class="sub" id="onlineStatus">Подключаемся к серверу...</p>';
- const status=$('onlineStatus');
- const watchRoom=(code,token,role)=>{stopEchoRoomPoll();localStorage.setItem('echo-room',JSON.stringify({code,token,role}));const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status)return;if(r.opponent_connected){status.textContent='Соперник подключился! Комната '+code+'. Онлайн-матч пока готовится.';status.style.color='#8cffc1'}else{status.textContent=(role==='host'?'Комната создана: '+code+'. Отправь код другу. Ожидаем соперника...':'Ты в комнате '+code+'. Ожидаем второго игрока...');status.style.color=''} }catch(e){status.textContent='Проверка комнаты: '+e.message}};check();echoRoomPoll=setInterval(check,2500)};
- $('createRoom').onclick=async()=>{const b=$('createRoom');b.disabled=true;b.textContent='Создаём...';try{const token=crypto.randomUUID();let code;for(let n=0;n<5;n++){code=makeRoomCode();try{await roomRpc('echo_create_room',{p_code:code,p_token:token});break}catch(e){if(n===4||!String(e.message).toLowerCase().includes('duplicate'))throw e}}b.textContent='Комната '+code;watchRoom(code,token,'host')}catch(e){status.textContent='Не удалось создать комнату: '+e.message;b.textContent='Повторить';b.disabled=false}};
- $('joinRoom').onclick=async()=>{const b=$('joinRoom'),code=$('roomCode').value.trim().toUpperCase();if(code.length!==6){status.textContent='Введи код из 6 символов.';return}b.disabled=true;b.textContent='Подключаемся...';try{const token=crypto.randomUUID();const result=await roomRpc('echo_join_room',{p_code:code,p_token:token});b.textContent='Подключено';watchRoom(result.room_code,token,'guest')}catch(e){status.textContent='Не удалось войти: '+e.message;b.textContent='Попробовать снова';b.disabled=false}};
+function onlineHome(message=''){stopEchoRoomPoll();openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
+ '<p>Играй с другом через интернет. Создай свою комнату или введи код приглашения.</p>'+
+ '<div class="settings-group"><h2>Новая комната</h2><p>Создай комнату и получи код, которым поделишься с другом.</p><button class="main" id="openCreateRoom">Создать комнату</button></div>'+
+ '<div class="settings-group"><h2>Войти по коду</h2><input id="roomCode" maxlength="6" placeholder="ВВЕДИ 6-ЗНАЧНЫЙ КОД" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:700 20px monospace;text-align:center;letter-spacing:.25em"><button id="openJoinRoom" style="width:100%;margin-top:10px">Войти в комнату</button></div>'+
+ (message?'<p class="sub" style="color:#ffb4b4">'+message+'</p>':'');
+ $('openCreateRoom').onclick=()=>createRoomScreen();
+ $('openJoinRoom').onclick=()=>joinRoomScreen();
  $('roomCode').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}
+function onlineWaitScreen(title,description,code='',role='host'){
+ stopEchoRoomPoll();openList(title);$('listBody').className='';$('listBody').innerHTML=
+ '<div style="text-align:center;padding:24px 8px">'+
+ '<div id="onlineSpinner" style="width:48px;height:48px;margin:0 auto 20px;border:4px solid rgba(145,135,255,.2);border-top-color:#a99cff;border-radius:50%;animation:echo-spin .9s linear infinite"></div>'+
+ '<h2 id="onlineWaitTitle" style="color:#d8d2ff;margin-bottom:10px">'+title+'</h2>'+
+ '<p id="onlineStatus" class="sub">'+description+'</p>'+
+ (code?'<div class="settings-group" style="margin-top:22px"><p>КОД КОМНАТЫ</p><div id="roomCodeDisplay" style="font:800 30px monospace;letter-spacing:.22em;color:#fff;padding:10px">'+code+'</div><button id="copyRoomCode">Скопировать код</button></div>':'')+
+ '<p id="onlineHint" class="sub" style="margin-top:12px">Не закрывай это окно, пока подключается друг.</p>'+
+ '<button id="cancelOnline" style="margin-top:18px">Назад</button></div>';
+ $('cancelOnline').onclick=()=>{stopEchoRoomPoll();onlineHome()};
+ if(code){$('copyRoomCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);$('copyRoomCode').textContent='Код скопирован!'}catch(e){$('copyRoomCode').textContent='Код: '+code}}}
+ return $('onlineStatus');
+}
+function createRoomScreen(){
+ const status=onlineWaitScreen('Создание комнаты','Подготавливаем комнату...');
+ const hint=$('onlineHint');
+ (async()=>{try{const token=crypto.randomUUID();let code,created=false;for(let n=0;n<5;n++){code=makeRoomCode();try{await roomRpc('echo_create_room',{p_code:code,p_token:token});created=true;break}catch(e){if(n===4||!String(e.message).toLowerCase().includes('duplicate'))throw e}}if(!created)throw new Error('Не удалось подобрать свободный код');localStorage.setItem('echo-room',JSON.stringify({code,token,role:'host'}));$('onlineWaitTitle').textContent='Комната создана!';status.textContent='Отправь код другу и дождись его подключения.';$('roomCodeDisplay').textContent=code;$('copyRoomCode').style.display='block';hint.textContent='Ожидаем второго игрока...';pollEchoRoom(code,token,'host',status,hint)}catch(e){status.textContent='Ошибка создания: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Попробуй вернуться назад и создать комнату ещё раз.'}})()
+}
+function joinRoomScreen(){
+ const code=$('roomCode').value.trim().toUpperCase();if(code.length!==6){onlineHome('Введи корректный код из 6 символов.');return}
+ const status=onlineWaitScreen('Подключение к комнате','Проверяем код и связываемся с сервером...');
+ const hint=$('onlineHint');
+ (async()=>{try{const token=crypto.randomUUID();const result=await roomRpc('echo_join_room',{p_code:code,p_token:token});localStorage.setItem('echo-room',JSON.stringify({code:result.room_code,token,role:'guest'}));$('onlineWaitTitle').textContent='Ты в комнате!';status.textContent='Подключение успешно. Ожидаем готовности к матчу.';$('roomCodeDisplay')?.remove();$('copyRoomCode')?.remove();hint.textContent='Ожидаем второго игрока и запуска матча...';pollEchoRoom(result.room_code,token,'guest',status,hint)}catch(e){status.textContent='Не удалось подключиться: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Проверь код и попробуй снова.'}})()
+}
+function pollEchoRoom(code,token,role,status,hint){
+ stopEchoRoomPoll();const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status.isConnected)return;if(r.opponent_connected){status.textContent='Соперник подключился! Оба игрока в комнате.';hint.textContent='Комната готова. Запуск онлайн-матча появится после реализации синхронизации игры.';const spinner=$('onlineSpinner');if(spinner)spinner.style.animation='none';}else{status.textContent=role==='host'?'Отправь другу код '+code+'. Ожидаем его подключения...':'Ты подключён. Ожидаем второго игрока...'}}catch(e){status.textContent='Потеряна связь с комнатой: '+e.message}};check();echoRoomPoll=setInterval(check,2500)
+}
+function online(){onlineHome()}
 function help(){openList('Как играть');$('listBody').className='';$('listBody').innerHTML=
  '<p><b>Одному.</b> Собирай кристаллы. Путь к каждому оживает в виде эхо, которое ходит по нему туда и обратно. Касание эхо заканчивает игру. Пролетай вплотную к эхо, чтобы зарядить волну: она стирает самое старое.</p><p>Стрелки или WASD, на телефоне веди пальцем по полю.</p><p><b>Виды эхо.</b> Фиолетовое обычное. Красное маленькое и быстрое. Синее большое и медленное.</p><p><b>Бонусы.</b> ◆ щит спасает от одного удара. ✱ заморозка останавливает эхо на 4 секунды. » ускорение действует 5 секунд.</p><p><b>Дуэль.</b> Твои эхо безопасны для тебя и бьют соперника. У каждого 3 жизни. Побеждает тот, кто первым соберёт 10 кристаллов или переживёт соперника.</p><p>На компьютере первый игрок на WASD, второй на стрелках. На телефоне первый водит пальцем по нижней половине поля, второй по верхней.</p>'}
 
