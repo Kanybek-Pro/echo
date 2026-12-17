@@ -228,15 +228,16 @@ function labels(){$('mMusic').textContent='Музыка: '+(save.music?'вкл':
   const d=DIFFS[save.diff];$('mDiff').innerHTML='Сложность: '+d.name+'<small>'+d.tip+'. Нажми, чтобы сменить</small>';
   $('record').textContent='Рекорд: '+(save[d.key]||0)}
 addEventListener('pointerdown',audio);addEventListener('keydown',audio);
-function show(id){for(const s of ['lobby','list','game'])$(s).hidden=s!==id}
-function home(){state='menu';$('progress').textContent='Звёзды: '+total()+' из '+LEVELS.length*3;labels();show('lobby')}
+function show(id){for(const s of ['lobby','list','game'])$(s).hidden=s!==id;const gear=$('settingsTop');if(gear)gear.hidden=id!=='lobby'}
+let roomFlow=0;
+function home(){roomFlow++;stopEchoRoomPoll();stopOnlineSync();try{localStorage.removeItem('echo-room')}catch(e){}state='menu';joys.clear();$('progress').textContent='Звёзды: '+total()+' из '+LEVELS.length*3;labels();show('lobby')}
 function card(b,cls,off){const e=document.createElement('button');e.innerHTML=b;e.className=cls||'';e.disabled=!!off;$('listBody').append(e);return e}
 function openList(title){$('listTitle').textContent=title;$('listBody').innerHTML='';$('listBody').className='grid';show('list')}
 function levels(){openList('Уровни');LEVELS.forEach((l,i)=>{const open=i===0||save.stars[i-1]>0,s=save.stars[i]||0;
   card((i+1)+'. '+l.name+'<small class="'+(open?'stars':'')+'">'+(open?'★'.repeat(s)+'☆'.repeat(3-s):'Пройди уровень '+i)+'</small>','',!open).onclick=()=>begin('level',i)})}
 function skins(){openList('Образы · ★ '+total());SKINS.forEach(([n,c,need],i)=>{const open=total()>=need;
   card('<div class="dot" style="background:'+c+'"></div>'+n+'<small>'+(save.skin===i?'Выбран':open?'Выбрать':'Нужно ★ '+need)+'</small>',save.skin===i?'main':'',!open).onclick=()=>{save.skin=i;store();skins()}})}
-function settings(){openList('Настройки');$('listBody').className='';$('listBody').innerHTML=
+function settings(){if($('lobby').hidden)return;openList('Настройки');$('listBody').className='';$('listBody').innerHTML=
  '<div class="settings-group"><h2>Звук</h2><div class="lobby-tools"><button id="setMusic">Музыка: '+(save.music?'вкл':'выкл')+'</button><button id="setSfx">Звуки: '+(save.sfx?'вкл':'выкл')+'</button></div></div>'+
  '<div class="settings-group"><h2>Сложность</h2><p class="sub">'+DIFFS[save.diff].name+' · '+DIFFS[save.diff].tip+'</p><button id="setDiff">Изменить сложность</button></div>'+
  '<div class="settings-group"><h2>Образы</h2><button id="setSkins">Выбрать образ</button></div>'+
@@ -257,13 +258,13 @@ let echoRoomPoll=null;
 function stopEchoRoomPoll(){if(echoRoomPoll){clearInterval(echoRoomPoll);echoRoomPoll=null}}
 function stopOnlineSync(){if(onlineNetTimer){clearInterval(onlineNetTimer);onlineNetTimer=null}onlineSession=null;onlineBusy=false}
 function onlineInput(){const [x,y]=steer(onlineSession?.role==='guest'?1:0);return{x,y}}
-function onlineSnapshot(){const compactEcho=e=>{const path=e.path||[],stride=Math.max(1,Math.ceil(path.length/420)),out=path.filter((_,i)=>i%stride===0);if(path.length&&out[out.length-1]!==path[path.length-1])out.push(path[path.length-1]);return{...e,path:out,rate:e.rate/stride}};return{players:players.map(p=>({...p,path:p.path.slice(-1)})),echoes:echoes.map(compactEcho),shard,bonus,bonusWait,freeze,time,state,charge,flash,tick}}
+function onlineSnapshot(){const compactEcho=e=>{const path=e.path||[],stride=Math.max(1,Math.ceil(path.length/80)),out=path.filter((_,i)=>i%stride===0).map(v=>({x:Math.round(v.x),y:Math.round(v.y)}));if(path.length&&(!out.length||out[out.length-1].x!==Math.round(path[path.length-1].x)||out[out.length-1].y!==Math.round(path[path.length-1].y)))out.push({x:Math.round(path[path.length-1].x),y:Math.round(path[path.length-1].y)});return{...e,path:out,rate:e.rate/stride}};return{players:players.map(p=>({...p,path:p.path.slice(-1)})),echoes:echoes.map(compactEcho),shard,bonus,bonusWait,freeze,time,state,charge,flash,tick}}
 function applyOnlineSnapshot(s){if(!s||!Array.isArray(s.players)||s.players.length!==2)return;const previousState=state;players=s.players;echoes=Array.isArray(s.echoes)?s.echoes:[];shard=s.shard;bonus=s.bonus||null;bonusWait=s.bonusWait||0;freeze=s.freeze||0;time=s.time||0;state=s.state||'play';charge=s.charge||0;flash=s.flash||0;tick=s.tick||tick;if(state==='play')$('panel').hidden=true;else if(state==='over'&&previousState!=='over')panel('over',players[0].score===players[1].score?'Ничья':'Дуэль завершена','Кристаллы '+players[0].score+' : '+players[1].score+'.','Реванш');hud()}
 function startOnlineSync(room){stopOnlineSync();onlineSession={...room,remoteInput:{x:0,y:0},lastStateAt:0,started:false};
  onlineNetTimer=setInterval(async()=>{if(!onlineSession||onlineBusy)return;onlineBusy=true;try{const host=onlineSession.role==='host';const r=await roomRpc('echo_sync_room',{p_code:onlineSession.code,p_token:onlineSession.token,p_input:onlineInput(),p_state:host&&(state==='play'||state==='over')?onlineSnapshot():null});
  if(!onlineSession)return;if(host){onlineSession.remoteInput=r.guest_input||{x:0,y:0};if(state==='play')onlineSession.started=true}else if(r.game_state){if(!onlineSession.started){onlineSession.started=true;begin('duel');resume()}applyOnlineSnapshot(r.game_state)}
- }catch(e){if($('game')&&!$('game').hidden){panel('pause','Связь потеряна',e.message,'В меню');stopOnlineSync()}}finally{onlineBusy=false}},100)}
-function onlineHome(message=''){stopEchoRoomPoll();openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
+ }catch(e){if($('game')&&!$('game').hidden){panel('pause','Связь потеряна',e.message,'В меню');stopOnlineSync()}}finally{onlineBusy=false}},150)}
+function onlineHome(message=''){roomFlow++;stopEchoRoomPoll();openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
  '<p>Играй с другом через интернет. Создай свою комнату или введи код приглашения.</p>'+
  '<div class="settings-group"><h2>Новая комната</h2><p>Создай комнату и получи код, которым поделишься с другом.</p><button class="main" id="openCreateRoom">Создать комнату</button></div>'+
  '<div class="settings-group"><h2>Войти по коду</h2><input id="roomCode" maxlength="6" placeholder="ВВЕДИ 6-ЗНАЧНЫЙ КОД" autocomplete="off" style="width:100%;box-sizing:border-box;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:700 20px monospace;text-align:center;letter-spacing:.25em"><button id="openJoinRoom" style="width:100%;margin-top:10px">Войти в комнату</button></div>'+
@@ -272,7 +273,7 @@ function onlineHome(message=''){stopEchoRoomPoll();openList('Онлайн-дуэ
  $('openJoinRoom').onclick=()=>joinRoomScreen();
  $('roomCode').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}
 function onlineWaitScreen(title,description,code='',role='host'){
- stopEchoRoomPoll();openList(title);$('listBody').className='';$('listBody').innerHTML=
+ stopEchoRoomPoll();const flow=++roomFlow;openList(title);$('listBody').className='';$('listBody').innerHTML=
  '<div style="text-align:center;padding:24px 8px">'+
  '<div id="onlineSpinner" style="width:48px;height:48px;margin:0 auto 20px;border:4px solid rgba(145,135,255,.2);border-top-color:#a99cff;border-radius:50%;animation:echo-spin .9s linear infinite"></div>'+
  '<h2 id="onlineWaitTitle" style="color:#d8d2ff;margin-bottom:10px">'+title+'</h2>'+
@@ -280,23 +281,23 @@ function onlineWaitScreen(title,description,code='',role='host'){
  '<div class="settings-group" id="roomCodePanel" style="margin-top:22px;display:none"><p>КОД КОМНАТЫ</p><div id="roomCodeDisplay" style="font:800 30px monospace;letter-spacing:.22em;color:#fff;padding:10px"></div><button id="copyRoomCode">Скопировать код</button></div>'+
  '<p id="onlineHint" class="sub" style="margin-top:12px">Не закрывай это окно, пока подключается друг.</p>'+
  '<button id="cancelOnline" style="margin-top:18px">Назад</button></div>';
- $('cancelOnline').onclick=()=>{stopEchoRoomPoll();onlineHome()};
+ $('cancelOnline').onclick=()=>{roomFlow++;stopEchoRoomPoll();onlineHome()};
  if(code){$('copyRoomCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);$('copyRoomCode').textContent='Код скопирован!'}catch(e){$('copyRoomCode').textContent='Код: '+code}}}
- return $('onlineStatus');
+ const status=$('onlineStatus');status.dataset.flow=String(flow);return status;
 }
 function createRoomScreen(){
  const status=onlineWaitScreen('Создание комнаты','Подготавливаем комнату...');
- const hint=$('onlineHint');
- (async()=>{try{const token=crypto.randomUUID();let code,created=false;for(let n=0;n<5;n++){code=makeRoomCode();try{await roomRpc('echo_create_room',{p_code:code,p_token:token});created=true;break}catch(e){if(n===4||!String(e.message).toLowerCase().includes('duplicate'))throw e}}if(!created)throw new Error('Не удалось подобрать свободный код');localStorage.setItem('echo-room',JSON.stringify({code,token,role:'host'}));$('onlineWaitTitle').textContent='Комната создана!';status.textContent='Отправь код другу и дождись его подключения.';$('roomCodePanel').style.display='block';$('roomCodeDisplay').textContent=code;hint.textContent='Ожидаем второго игрока...';pollEchoRoom(code,token,'host',status,hint)}catch(e){status.textContent='Ошибка создания: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Попробуй вернуться назад и создать комнату ещё раз.'}})()
+ const hint=$('onlineHint'),flow=Number(status.dataset.flow);
+ (async()=>{try{const token=crypto.randomUUID();let code,created=false;for(let n=0;n<5;n++){code=makeRoomCode();try{await roomRpc('echo_create_room',{p_code:code,p_token:token});if(flow!==roomFlow)return;created=true;break}catch(e){if(n===4||!String(e.message).toLowerCase().includes('duplicate'))throw e}}if(flow!==roomFlow)return;if(!created)throw new Error('Не удалось подобрать свободный код');localStorage.setItem('echo-room',JSON.stringify({code,token,role:'host'}));$('onlineWaitTitle').textContent='Комната создана!';status.textContent='Отправь код другу и дождись его подключения.';$('roomCodePanel').style.display='block';$('roomCodeDisplay').textContent=code;hint.textContent='Ожидаем второго игрока...';pollEchoRoom(code,token,'host',status,hint)}catch(e){if(flow!==roomFlow||!status.isConnected)return;status.textContent='Ошибка создания: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Попробуй вернуться назад и создать комнату ещё раз.'}})()
 }
 function joinRoomScreen(){
  const code=$('roomCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!==6){onlineHome('Введи корректный код из 6 символов.');return}
  const status=onlineWaitScreen('Подключение к комнате','Проверяем код и связываемся с сервером...');
- const hint=$('onlineHint');
- (async()=>{try{const token=crypto.randomUUID();const result=await roomRpc('echo_join_room',{p_code:code,p_token:token});localStorage.setItem('echo-room',JSON.stringify({code:result.room_code,token,role:'guest'}));$('onlineWaitTitle').textContent='Ты в комнате!';status.textContent='Подключение успешно. Ожидаем готовности к матчу.';$('roomCodePanel').style.display='none';hint.textContent='Ожидаем второго игрока и запуска матча...';pollEchoRoom(result.room_code,token,'guest',status,hint)}catch(e){status.textContent='Не удалось подключиться: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Проверь код и попробуй снова.'}})()
+ const hint=$('onlineHint'),flow=Number(status.dataset.flow);
+ (async()=>{try{const token=crypto.randomUUID();const result=await roomRpc('echo_join_room',{p_code:code,p_token:token});if(flow!==roomFlow)return;localStorage.setItem('echo-room',JSON.stringify({code:result.room_code,token,role:'guest'}));$('onlineWaitTitle').textContent='Ты в комнате!';status.textContent='Подключение успешно. Ожидаем готовности к матчу.';$('roomCodePanel').style.display='none';hint.textContent='Ожидаем второго игрока и запуска матча...';pollEchoRoom(result.room_code,token,'guest',status,hint)}catch(e){if(flow!==roomFlow||!status.isConnected)return;status.textContent='Не удалось подключиться: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Проверь код и попробуй снова.'}})()
 }
 function pollEchoRoom(code,token,role,status,hint){
- stopEchoRoomPoll();let started=false;const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status.isConnected)return;if(r.opponent_connected){status.textContent='Соперник подключился! Запускаем дуэль…';hint.textContent='Подключаем игровое поле и синхронизацию.';const spinner=$('onlineSpinner');if(spinner)spinner.style.animation='none';if(!started){started=true;const room={code,token,role};if(role==='host'){stopEchoRoomPoll();startOnlineSync(room);begin('duel');resume()}else{startOnlineSync(room)}}}else{status.textContent=role==='host'?'Отправь другу код '+code+'. Ожидаем его подключения...':'Ты подключён. Ожидаем второго игрока...'}}catch(e){status.textContent='Потеряна связь с комнатой: '+e.message}};check();echoRoomPoll=setInterval(check,1500)
+ stopEchoRoomPoll();let started=false;const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status.isConnected)return;if(r.opponent_connected){status.textContent='Соперник подключился! Запускаем дуэль…';hint.textContent='Подключаем игровое поле и синхронизацию.';const spinner=$('onlineSpinner');if(spinner)spinner.style.animation='none';if(!started){started=true;const room={code,token,role};stopEchoRoomPoll();startOnlineSync(room);if(role==='host'){begin('duel');resume()}}}else{status.textContent=role==='host'?'Отправь другу код '+code+'. Ожидаем его подключения...':'Ты подключён. Ожидаем второго игрока...'}}catch(e){status.textContent='Потеряна связь с комнатой: '+e.message}};check();echoRoomPoll=setInterval(check,1500)
 }
 function online(){onlineHome()}
 function help(){openList('Как играть');$('listBody').className='';$('listBody').innerHTML=
