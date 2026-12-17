@@ -198,6 +198,7 @@ const total=()=>save.stars.reduce((a,b)=>a+(b||0),0);
 let bonus=null,bonusWait=0,freeze=0,note=null,
   mode='endless',lv=0,cfg={},state='menu',players=[],echoes=[],shard,charge=0,flash=0,tick=0,time=0;
 const keys={},joys=new Map();
+let onlineSession=null,onlineNetTimer=null,onlineBusy=false;
 
 /* звук и музыка синтезируются в браузере, файлов нет */
 let ac=null,bus=null,beat=0,nextAt=0;
@@ -254,6 +255,14 @@ async function roomRpc(name,args){
 function makeRoomCode(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let out='';for(let i=0;i<6;i++)out+=chars[Math.floor(Math.random()*chars.length)];return out}
 let echoRoomPoll=null;
 function stopEchoRoomPoll(){if(echoRoomPoll){clearInterval(echoRoomPoll);echoRoomPoll=null}}
+function stopOnlineSync(){if(onlineNetTimer){clearInterval(onlineNetTimer);onlineNetTimer=null}onlineSession=null;onlineBusy=false}
+function onlineInput(){const [x,y]=steer(onlineSession?.role==='guest'?1:0);return{x,y}}
+function onlineSnapshot(){const compactEcho=e=>{const path=e.path||[],stride=Math.max(1,Math.ceil(path.length/420)),out=path.filter((_,i)=>i%stride===0);if(path.length&&out[out.length-1]!==path[path.length-1])out.push(path[path.length-1]);return{...e,path:out,rate:e.rate/stride}};return{players:players.map(p=>({...p,path:p.path.slice(-1)})),echoes:echoes.map(compactEcho),shard,bonus,bonusWait,freeze,time,state,charge,flash,tick}}
+function applyOnlineSnapshot(s){if(!s||!Array.isArray(s.players)||s.players.length!==2)return;const previousState=state;players=s.players;echoes=Array.isArray(s.echoes)?s.echoes:[];shard=s.shard;bonus=s.bonus||null;bonusWait=s.bonusWait||0;freeze=s.freeze||0;time=s.time||0;state=s.state||'play';charge=s.charge||0;flash=s.flash||0;tick=s.tick||tick;if(state==='play')$('panel').hidden=true;else if(state==='over'&&previousState!=='over')panel('over',players[0].score===players[1].score?'Ничья':'Дуэль завершена','Кристаллы '+players[0].score+' : '+players[1].score+'.','Реванш');hud()}
+function startOnlineSync(room){stopOnlineSync();onlineSession={...room,remoteInput:{x:0,y:0},lastStateAt:0,started:false};
+ onlineNetTimer=setInterval(async()=>{if(!onlineSession||onlineBusy)return;onlineBusy=true;try{const host=onlineSession.role==='host';const r=await roomRpc('echo_sync_room',{p_code:onlineSession.code,p_token:onlineSession.token,p_input:onlineInput(),p_state:host&&(state==='play'||state==='over')?onlineSnapshot():null});
+ if(!onlineSession)return;if(host){onlineSession.remoteInput=r.guest_input||{x:0,y:0};if(state==='play')onlineSession.started=true}else if(r.game_state){if(!onlineSession.started){onlineSession.started=true;begin('duel');resume()}applyOnlineSnapshot(r.game_state)}
+ }catch(e){if($('game')&&!$('game').hidden){panel('pause','Связь потеряна',e.message,'В меню');stopOnlineSync()}}finally{onlineBusy=false}},100)}
 function onlineHome(message=''){stopEchoRoomPoll();openList('Онлайн-дуэль');$('listBody').className='';$('listBody').innerHTML=
  '<p>Играй с другом через интернет. Создай свою комнату или введи код приглашения.</p>'+
  '<div class="settings-group"><h2>Новая комната</h2><p>Создай комнату и получи код, которым поделишься с другом.</p><button class="main" id="openCreateRoom">Создать комнату</button></div>'+
@@ -287,7 +296,7 @@ function joinRoomScreen(){
  (async()=>{try{const token=crypto.randomUUID();const result=await roomRpc('echo_join_room',{p_code:code,p_token:token});localStorage.setItem('echo-room',JSON.stringify({code:result.room_code,token,role:'guest'}));$('onlineWaitTitle').textContent='Ты в комнате!';status.textContent='Подключение успешно. Ожидаем готовности к матчу.';$('roomCodePanel').style.display='none';hint.textContent='Ожидаем второго игрока и запуска матча...';pollEchoRoom(result.room_code,token,'guest',status,hint)}catch(e){status.textContent='Не удалось подключиться: '+e.message;$('onlineSpinner').style.display='none';hint.textContent='Проверь код и попробуй снова.'}})()
 }
 function pollEchoRoom(code,token,role,status,hint){
- stopEchoRoomPoll();const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status.isConnected)return;if(r.opponent_connected){status.textContent='Соперник подключился! Оба игрока в комнате.';hint.textContent='Комната готова. Запуск онлайн-матча появится после реализации синхронизации игры.';const spinner=$('onlineSpinner');if(spinner)spinner.style.animation='none';}else{status.textContent=role==='host'?'Отправь другу код '+code+'. Ожидаем его подключения...':'Ты подключён. Ожидаем второго игрока...'}}catch(e){status.textContent='Потеряна связь с комнатой: '+e.message}};check();echoRoomPoll=setInterval(check,2500)
+ stopEchoRoomPoll();let started=false;const check=async()=>{try{const r=await roomRpc('echo_room_status',{p_code:code,p_token:token});if(!status.isConnected)return;if(r.opponent_connected){status.textContent='Соперник подключился! Запускаем дуэль…';hint.textContent='Подключаем игровое поле и синхронизацию.';const spinner=$('onlineSpinner');if(spinner)spinner.style.animation='none';if(!started){started=true;const room={code,token,role};if(role==='host'){stopEchoRoomPoll();startOnlineSync(room);begin('duel');resume()}else{startOnlineSync(room)}}}else{status.textContent=role==='host'?'Отправь другу код '+code+'. Ожидаем его подключения...':'Ты подключён. Ожидаем второго игрока...'}}catch(e){status.textContent='Потеряна связь с комнатой: '+e.message}};check();echoRoomPoll=setInterval(check,1500)
 }
 function online(){onlineHome()}
 function help(){openList('Как играть');$('listBody').className='';$('listBody').innerHTML=
@@ -297,7 +306,7 @@ function blocked(x,y,r){return (cfg.walls||[]).some(([a,b,w,h])=>Math.hypot(x-Ma
 function newShard(){let s,n=0;do{s={x:40+Math.random()*(W-80),y:40+Math.random()*(H-80)};n++}
   while(blocked(s.x,s.y,30)||(n<200&&players.some(p=>Math.hypot(s.x-p.x,s.y-p.y)<(mode==='duel'?150:230))));return s}
 function player(x,y,color){return{x,y,color,path:[{x,y}],score:0,lives:3,safe:0,moving:false,shield:false,boost:0}}
-function begin(m,i){mode=m;lv=i||0;cfg=m==='level'?LEVELS[lv]:{};
+function begin(m,i){if(m!=='duel')stopOnlineSync();mode=m;lv=i||0;cfg=m==='level'?LEVELS[lv]:{};
   const mine=SKINS[save.skin][1];
   players=m==='duel'?[player(W/2,H-90,mine),player(W/2,90,mine===SKINS[3][1]?'#7fd8ff':'#ff6b8b')]:[player(W/2,m==='level'?H*.55:H/2,mine)];
   echoes=[];bonus=null;bonusWait=360;freeze=0;note=null;charge=0;flash=0;time=0;joys.clear();for(const k in keys)keys[k]=false;shard=newShard();
@@ -325,6 +334,7 @@ function wave(){if(state!=='play'||mode==='duel'||charge<1||!echoes.length)retur
 /* эхо ходит по пути туда и обратно */
 function pos(e,lag){const n=e.path.length-1;if(n<1)return e.path[0];const m=Math.floor(Math.max(0,(e.t-GRACE)*e.rate-(lag||0)))%(2*n);return e.path[m<=n?m:2*n-m]}
 function steer(i){
+  if(mode==='duel'&&onlineSession){if(onlineSession.role==='host'&&i===1)return[onlineSession.remoteInput?.x||0,onlineSession.remoteInput?.y||0];if(onlineSession.role==='guest'&&i===0)return[0,0]}
   const set=mode==='duel'?(i?[['ArrowRight'],['ArrowLeft'],['ArrowDown'],['ArrowUp']]:[['KeyD'],['KeyA'],['KeyS'],['KeyW']])
     :[['KeyD','ArrowRight'],['KeyA','ArrowLeft'],['KeyS','ArrowDown'],['KeyW','ArrowUp']];
   const [r,l,d,u]=set.map(a=>a.some(k=>keys[k])?1:0);let x=r-l,y=d-u,n=Math.hypot(x,y);
@@ -346,6 +356,7 @@ function bonuses(){
     note={text:BONUS[k].label+'!',x:bonus.x,y:bonus.y,t:60};sfx('bonus')}
   if(p||--bonus.life<=0){bonus=null;bonusWait=420}}
 function step(){
+  if(mode==='duel'&&onlineSession?.role==='guest')return;
   time++;bonuses();
   players.forEach((p,i)=>{const[dx,dy]=steer(i);p.moving=!!(dx||dy);if(p.safe)p.safe--;const v=SPEED*(p.boost?1.45:1);if(p.boost)p.boost--;
     const x=Math.min(W-R,Math.max(R,p.x+dx*v));if(!blocked(x,p.y,R))p.x=x;
