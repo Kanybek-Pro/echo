@@ -223,9 +223,9 @@ function music(){if(!ac||!save.music||ac.state!=='running')return;if(nextAt<ac.c
     if(live||i%2===0)tone(c[[0,1,2,1][i%4]]*(i>7?2:1),.16,'triangle',.045,nextAt);
     if(live&&i%4===2)tone(2400,.03,'square',.012,nextAt);
     nextAt+=live?.17:.24;beat++}}
-function labels(){$('mMusic').textContent='Музыка: '+(save.music?'вкл':'выкл');$('mSfx').textContent='Звуки: '+(save.sfx?'вкл':'выкл');
+function labels(){
   $('muteBtn').textContent=save.music||save.sfx?'🔊':'🔇';
-  const d=DIFFS[save.diff];$('mDiff').innerHTML='Сложность: '+d.name+'<small>'+d.tip+'. Нажми, чтобы сменить</small>';
+  const d=DIFFS[save.diff];
   $('record').textContent='Рекорд: '+(save[d.key]||0)}
 addEventListener('pointerdown',audio);addEventListener('keydown',audio);
 function show(id){for(const s of ['lobby','list','game'])$(s).hidden=s!==id;const gear=$('settingsTop');if(gear)gear.hidden=id!=='lobby'}
@@ -424,7 +424,6 @@ $('go').onclick=go;$('alt').onclick=()=>begin(mode,lv);
 $('wave').onclick=()=>{wave();$('wave').blur()};
 
 $('muteBtn').onclick=()=>{const on=!(save.music||save.sfx);save.music=save.sfx=on;store();labels();$('muteBtn').blur()};
-$('mDiff').onclick=()=>{save.diff=(save.diff+1)%3;store();labels();sfx('get')};
 home();requestAnimationFrame(loop);
 </script>
 </body>
